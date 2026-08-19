@@ -1,0 +1,261 @@
+\documentclass[twoside]{article}
+
+\usepackage{aistats2026}
+\usepackage{cmap}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+% Set up running titles for AISTATS format compliance
+\runningtitle{Federated Learning Across Heterogeneous EEG Hardware}
+\runningauthor{Nguyen}
+
+\begin{document}
+
+\twocolumn[
+\aistatstitle{Federated Learning Across Heterogeneous EEG Hardware}
+\aistatsauthor{Khanh-An Nguyen}
+\aistatsaddress{VinUniversity} 
+]
+
+\begin{abstract}
+Brain-computer interface (BCI) research is known for being data-starved and privacy-constrained: deep decoders need pooled data across subjects to generalize, but neurophysiological recordings are higly sensitive biometrics. On the other hand, Federated Learning (FL) resolves privacy constraints but assumes uniform input dimension accross clients; however, electroencephalogram (EEG) breaks this assumption due to hardware heterogeneity spanning clinical gaps (64-128) channels to consumer headset (3-4) channels. Furthermore, traditional algorithms like FedAvg require structural homogeneity, leaving networks restricted to single-device ecosystem. To close this gap, we propose a \textbf{Hardware Agnostic Federated Aggregation} framework that integrates heterogenous inputs by decoupling client-specific spatial filtering from a shared backbone via normalized orthogonal projections on Stifel manifolds. Besides, it preserves underlying cortical geometry while preventing representational colapse without zero-padding or down-sampling shortcuts.
+\end{abstract}
+
+\section{Introduction}
+
+Brain-computer interface (BCI) research is data-starved and privacy-constrained at the same time: deep decoders need pooled data across many subjects and sessions to generalize, but neurophysiological recordings are among the most sensitive biometric data that can be collected. Federated learning (FL) resolves the privacy side of this tension but inherits a hidden assumption from its origin in mobile and IoT settings: that every client trains an identical model on identically-shaped input. EEG breaks this assumption immediately. Clinical and research systems record 64--128 channels, prosumer headsets sit in the 16--32 channel range, and consumer wearables record as few as 3--4.
+
+Traditional algorithms like FedAvg require all clients to share an identical model architecture with uniform input dimensions. If a global BCI model cannot mathematically synthesize updates from clients of different channel counts, federated networks will remain artificially limited to single-device ecosystems. This proposal describes a \textbf{Hardware-Agnostic Federated Aggregation framework} that dynamically integrates heterogeneous EEG inputs by decoupling client-specific spatial filtering from a global, shared temporal feature extractor via orthogonal projections.
+
+Two things distinguish this problem from the generic ``heterogeneous FL'' setting studied in the systems literature. First, the heterogeneity here is not a proxy for compute budget: a 3-channel headset is not simply a ``smaller'' version of a 128-channel cap, it observes a genuinely different, lower-rank projection of the same underlying cortical sources. Compression-based approaches (client-side pruning, quantization, sub-networks) do not apply, since there is no larger model to compress from on the consumer side. Second, the failure mode of naive aggregation is not just accuracy loss, it is representational collapse of the shared latent space: an unconstrained local input layer can rotate, scale, or permute its output space arbitrarily and still minimize local loss, silently corrupting whatever the other clients contribute. This motivates the orthogonality constraint as a structural, rather than merely regularizing, device.
+
+\section{Related Work}
+
+\paragraph{Federated Learning and the Homogeneity Assumption.} FedAvg (McMahan et al., 2017) and its optimization-focused successor FedProx (Li et al., 2020) both assume a shared model architecture and only differ in how they handle client drift during local optimization. Neither addresses architectural mismatch: FedProx's proximal term regularizes local updates toward the \emph{same} global vector, which is undefined when local and global parameter shapes differ.
+
+\paragraph{Architecture-Heterogeneous FL.} A separate line of work relaxes the shared-architecture assumption for systems reasons: clients have different compute or communication budgets, not different sensors. HeteroFL (Diao et al., 2021) trains width-scaled sub-networks per client and reassembles a single global model via parameter overlap, but its sub-networks are nested slices of the \emph{same} weight tensor, which presumes a shared input dimensionality --- exactly what EEG hardware heterogeneity violates. Closer in spirit are personalization-layer methods: FedPer (Arivazhagan et al., 2019) freezes a client-specific ``head'' (or here, ``front'') locally and only federates a shared ``body,'' and LG-FedAvg (Liang et al., 2020) takes the mirror-image approach. This proposal's split-network design is architecturally an instance of the FedPer pattern, but it adds a constraint (orthogonality) that FedPer does not need, since FedPer's personalization layers already operate on a common input space, whereas ours must first resolve dimensional mismatch.
+
+\paragraph{Federated Learning for EEG and BCI.} FL applied to EEG is an active but young area, spanning seizure detection across heterogeneous EEG datasets, privacy-preserving decoding frameworks, and hierarchical personalized FL for EEG decoding. This body of work generally handles \emph{dataset} heterogeneity (different montages, protocols, label sets) but typically resolves channel mismatch by restricting analysis to a common electrode subset --- a lossy shortcut that discards most of a high-density client's spatial resolution. A more specific comparison is SAFE (2026), which targets \emph{statistical} heterogeneity between subjects using local, per-client normalization and adversarial training; its experiments run within a single EEG dataset at a time, where every client is implicitly recorded on the same hardware. It solves statistical mismatch between people on shared hardware, not structural mismatch between devices.
+
+\paragraph{Cross-Dataset EEG Benchmarking.} MOABB (Mother of All BCI Benchmarks) provides a uniform loading and epoching interface across dozens of public MI datasets, including all four used here. It solves the engineering problem of dataset harmonization but is a benchmarking harness, not a learning method: its standard pipelines still require a fixed channel set per pipeline.
+
+\paragraph{Representation Alignment Metrics.} Centered Kernel Alignment (Kornblith et al., 2019) is the standard tool for comparing neural representations, with the unbiased HSIC estimator (Song et al., 2012) recommended when feature dimension is large relative to sample count (Nguyen et al., 2021). CKA requires \emph{paired} observations, which is why V2 introduces pairing-free alternatives (\S\ref{sec:eval}) for the cross-dataset setting. Domain-adversarial measures (Ganin et al., 2016) and MMD (Gretton et al., 2012) are the standard substitutes.
+
+\paragraph{Orthogonality Regularization in Deep Networks.} Enforcing $W_k W_k^\top \approx I$ or $W_k^\top W_k \approx I$ as a soft penalty is an established technique for stabilizing training and preventing feature collapse (Bansal et al., 2018). It has not, to our knowledge, been used as a \emph{federated coordination mechanism}: a device for guaranteeing that independently-trained local layers remain geometrically compatible with a jointly-trained shared layer they never co-train with directly.
+
+\paragraph{Positioning.} No existing framework combines native per-client channel counts with no downsampling to a common subset, a structural guarantee (via orthogonality) that local projections cannot arbitrarily distort the shared latent space, physically-anchored projector initialization, and hardware-aware fidelity-weighted server aggregation --- evaluated across genuinely different recording hardware. That combination is the gap this project targets.
+
+\section{RESEARCH OBJECTIVES}
+
+\paragraph{Aim 1: Formulate a Heterogeneous Input Architecture.} Develop a split-network approach where each client maintains a localized, hardware-specific input layer (a spatial projection matrix) mapping varying EEG channel counts into a unified, shared latent dimension.
+\\ \emph{Success criterion:} a single global backbone accepts latent features from all hardware tiers with no architecture branching after the projection layer, and forward and backward passes are shape-consistent across tiers without padding or channel-dropping heuristics. Demonstrated on both simulated tiers (Exp.~1) and four real recording systems spanning 3--128 channels (Exp.~2).
+
+\paragraph{Aim 2: Implement Orthogonal Regularization.} Integrate an orthogonal penalty term on the localized spatial projectors so they behave as rigid geometric maps, aligning heterogeneous inputs without distorting the underlying neural representations.
+\\ \emph{Success criterion:} projected feature distributions from different hardware tiers show significantly better alignment under the orthogonal penalty than under an unconstrained projector, \emph{at matched task accuracy}. Measured by CKA where paired probe data exists (Exp.~1) and by domain-discriminator AUC and cross-client functional transfer where it does not (Exp.~2).
+
+\paragraph{Aim 3: Design a Reliability-Aware Aggregation Rule.} Construct a server-side aggregation algorithm that dynamically weights client updates by hardware fidelity (channel density), so high-noise consumer headsets do not corrupt the global representations established by high-density clinical rigs.
+\\ \emph{Success criterion:} global accuracy under reliability-weighted aggregation matches or exceeds uniform averaging, with the gap widening as the share of low-channel-count clients grows.
+
+\section{Methodology}
+
+Let $K$ denote the number of clients, indexed $k \in \{1,\dots,K\}$. Client $k$ holds trials $X_k^{(i)} \in \mathbb{R}^{C_k \times T}$ with binary motor-imagery labels $y^{(i)} \in \{\text{left hand}, \text{right hand}\}$. Let $d$ be the shared latent channel dimension.
+
+\paragraph{Local spatial projector.} Each client maintains a private projection matrix $W_k \in \mathbb{R}^{d \times C_k}$, applied per time sample:
+\[
+Z_k^{(i)} = W_k X_k^{(i)} \in \mathbb{R}^{d \times T}.
+\]
+$Z_k^{(i)}$, the virtual-channel representation, is the only quantity passed to the shared backbone; $W_k$ itself is never transmitted to the server. Weight sharing across time is what keeps $W_k$ to $C_k \cdot d$ parameters rather than $C_k T d T$; the map is purely spatial.
+
+\paragraph{Orthogonality constraint.} Write $m_k = \min(d, C_k)$. The constraint direction depends on the sign of $C_k - d$. Where $C_k \geq d$, $W_k$ projects down onto a $d$-dimensional subspace without distorting distances, requiring row-orthonormality:
+\[
+\mathcal{L}_{\text{orth}}(W_k) = \frac{1}{m_k}\left\lVert W_k W_k^\top - I_d \right\rVert_F^2 .
+\]
+Where $C_k < d$, $W_k$ embeds a low-dimensional signal without inventing energy that was not present in the original channels, requiring column-orthonormality:
+\[
+\mathcal{L}_{\text{orth}}(W_k) = \frac{1}{m_k}\left\lVert W_k^\top W_k - I_{C_k} \right\rVert_F^2 .
+\]
+The general rule is to constrain whichever Gram matrix is smaller, of size $m_k$; the case $C_k = d$ is covered by either branch, since $W_k$ is then square orthogonal. Using the wrong-direction constraint is not merely suboptimal but unsatisfiable: on a client with $C_k < d$, $W_kW_k^\top$ is $d \times d$ with rank at most $C_k$, so at least $d - C_k$ eigenvalues are exactly zero and $\lVert W_kW_k^\top - I_d\rVert_F^2 = \sum_{i=1}^{d}(\lambda_i - 1)^2 \geq d - C_k$, a constant floor that contributes permanent gradient drag rather than a constraint. Our implementation measures this floor at exactly $d - C_k$ and asserts it as a regression test.
+
+\paragraph{Why the penalty is normalized.} The $1/m_k$ factor is not cosmetic. Without it the penalty's magnitude scales with $m_k$, so a single shared $\lambda$ regularizes clients unequally purely as a function of their channel count, and the low-channel client is constrained \emph{least}. 
+
+That is backwards. The low-channel client is the expansion case, and its characteristic failure mode is precisely the one orthogonality exists to prevent: fabricating latent energy that was not present in its three input channels. It needs the constraint most, not least.
+
+The choice of $1/m_k$ rather than the more obvious $1/m_k^2$ (the entry count of the target) is deliberate. The dominant way a projector drifts from orthonormality is its singular values spreading away from $1$, which perturbs only the $m_k$ \emph{diagonal} entries of the Gram matrix. For $W = sW_0$ with $W_0$ orthonormal, $\lVert s^2 W_0W_0^\top - I_{m}\rVert_F^2 = m\,(s^2-1)^2$, linear in $m$, so $1/m_k$ equalizes it exactly. Dividing by $m_k^2$ would over-correct and leave the small-$m$ client penalized \emph{more} than the large-$m$ one --- the opposite of the intended fix. Concretely at $s=3$: the unnormalized penalty is $512$ at $m=8$ against $192$ at $m=3$; under $1/m$ both are $64$; under $1/m^2$ they become $8$ and $21.3$, reversing the bias. Note $m_k = \lVert I_{m_k}\rVert_F^2$, so this is simply deviation measured relative to the size of its target.
+
+No single factor equalizes every perturbation shape --- a dense off-diagonal deviation scales as $m^2$ and would want $1/m_k^2$. We normalize for the diagonal mode because that is the one that occurs in training. Results under the unnormalized form are reported as a robustness check.
+
+\paragraph{Local objective.} Let $f_\theta(\cdot)$ denote the shared backbone (parameters $\theta$) and $\ell$ the task loss. Client $k$'s local objective at round $t$ is:
+\[
+\mathcal{L}_k(\theta, W_k) = \frac{1}{|\mathcal{D}_k|}\sum_{i} \ell\big(f_\theta(W_k X_k^{(i)}),\, y^{(i)}\big) + \lambda \cdot \mathcal{L}_{\text{orth}}(W_k),
+\]
+optimized jointly over $(\theta, W_k)$ via local SGD, initialized from the current global $\theta^t$ and the client's own persistent $W_k$.
+
+\paragraph{Reliability-aware aggregation.} Only $\theta$ is communicated. Define a reliability score combining data volume and hardware fidelity:
+\[
+r_k = \frac{n_k}{\sum_j n_j} \cdot \phi(C_k), \qquad \phi(C_k) = \frac{\log(1+C_k)}{\log(1+C_{\max})},
+\]
+with $n_k = |\mathcal{D}_k|$. The server update is
+\[
+\theta^{t+1} = \sum_{k=1}^{K} \frac{r_k}{\sum_j r_j}\, \theta_k^{t+1},
+\]
+with client updates norm-clipped to the median update norm across participating clients before weighting, as a backstop against any single noisy update dominating a round regardless of its reliability weight. Values of $\phi$ for both experiments are tabulated in \S\ref{sec:design}.
+
+\section{Experiments}\label{sec:design}
+
+Three experiments, one per aim. This structure exists because the two forms of evidence --- controlled attribution and external validity --- are in tension and cannot be obtained from a single setup.
+
+\subsection{Experiment 1 --- Mechanism (Aims 1--2)}
+
+Single dataset (PhysioNet eegmmidb), four \emph{simulated} tiers created by channel subsetting plus calibrated synthetic noise: 64 (Clinical), 32 (Research), 16 (Prosumer), 4 (Consumer), with strictly nested electrode sets so that shrinking hardware only ever removes electrodes. $K = 32$ clients, 8 per tier, disjoint subject sets.
+
+Because channel count is the \emph{only} variable, any observed effect is cleanly attributable to it. This experiment carries the $\lambda$ sweep, the $d$ sweep, and the CKA measurement --- the last of which is only possible here, since a shared paired probe set requires the same trials to be observable by every client (\S\ref{sec:eval}). It is also the only setting where the $C_k < d$ constraint branch is exercised under controlled conditions.
+
+$\phi$ values with $C_{\max} = 64$: $\phi(64)=1.00$, $\phi(32)\approx0.84$, $\phi(16)\approx0.68$, $\phi(4)\approx0.39$.
+
+\subsection{Experiment 2 --- External Validity (Aims 1--2)}
+
+Four datasets recorded on four different physical systems, at four sites, with no shared subjects and no shared hardware. All specifications below were verified against the MOABB dataset registry rather than taken from memory.
+
+\begin{table}[h]
+\caption{Experiment 2 Dataset Topology Configuration} \label{exp2-table}
+\begin{center}
+\small
+\begin{tabular}{llrrrr}
+\toprule
+Site & MOABB dataset & $C_k$ & Subj & Total Trials & Mapping ($d=8$) \\
+\midrule
+1 & \texttt{GrosseWentrup2009} & 128 & 10 & 3{,}000 & compression \\
+2 & \texttt{PhysionetMI}       & 64  & 105& 4{,}830 & compression \\
+3 & \texttt{BNCI2014\_001}     & 22  & 9  & 2{,}592 & compression \\
+4 & \texttt{BNCI2014\_004}     & 3   & 9  & 6{,}480 & \textbf{expansion} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+Trial counts are left/right only. Native sampling rates are 500, 160, 250 and 250\,Hz respectively. Sites 3 and 4 are BCI Competition IV datasets 2a and 2b; both carry additional EOG channels which are discarded.
+
+Site 4 (3 electrodes: C3, Cz, C4) is the load-bearing case. It is a genuine consumer-grade montage rather than a simulated one, and it is the only site where $C_k < d$, so it exercises the column-orthonormality branch on real data. It is also, despite having the fewest electrodes, the most trial-rich site in the federation --- so a weak result there cannot be dismissed as a data-volume artifact. It makes the project's headline claim directly testable: \emph{can a three-electrode device benefit from a federation containing 128-channel research rigs, without either party sharing raw recordings?}
+
+$\phi$ values with $C_{\max} = 128$: $\phi(128)=1.00$, $\phi(64)\approx0.86$, $\phi(22)\approx0.65$, $\phi(3)\approx0.29$.
+
+\paragraph{Site 1 and paradigm homogeneity.} The obvious 128-channel candidate is the High-Gamma Dataset (Schirrmeister et al., 2017), and we deliberately do \emph{not} use it: HGD recorded \emph{executed} movements, not motor imagery, so including it would introduce paradigm heterogeneity alongside hardware heterogeneity and confound the two. \texttt{GrosseWentrup2009} is used instead --- 10 subjects, 128 electrodes, 150 trials per hand of genuine left/right motor imagery at 500\,Hz. All four sites therefore share both label semantics and cognitive paradigm, which is the condition the design requires.
+
+A secondary benefit: \texttt{GrosseWentrup2009} ships per-subject 3D electrode coordinates measured by ultrasound tracking, rather than nominal 10--20 positions. This directly supports the physically-anchored initialization of \S\ref{sec:method}, which needs real electrode geometry to build its interpolation matrices.
+
+\paragraph{Client granularity.} Subjects are sharded across multiple clients per site rather than one client per subject. Two reasons: \texttt{PhysionetMI} yields only $\approx46$ left/right trials per subject --- against 288--720 elsewhere --- which is fewer trials than $W_k$ has parameters and would make local updates pure noise; and a one-client-per-subject split would produce 10/105/9/9 clients, so 79\% of the federation would be a single tier, making Aim 3's weighting claim unattributable. Client granularity is instead treated as an ablation (\S\ref{sec:eval}), sweeping 1, 3, and 10 subjects per client to characterize how the method degrades as clients shrink toward the cross-device regime.
+
+\subsection{Experiment 3 --- Aggregation (Aim 3)}
+
+Reliability-weighted versus uniform aggregation, the tier-mix sweep (varying the proportion of low-channel clients to test whether the gap widens as predicted), and the corrupted-client stress test for the norm-clipping backstop.
+
+This runs on Experiment 1's controlled infrastructure, not Experiment 2's, because it requires \emph{varying the tier composition} --- and one cannot change how many 22-channel sites exist in the world. Aim 3 is untestable without synthetic tiers, which is an additional reason the simulated setup is retained rather than replaced.
+
+\section{DATASETS AND HARMONIZATION}
+
+\paragraph{Task.} Binary left-hand versus right-hand motor imagery. This is the intersection of the label sets across all four datasets, so every client shares identical label semantics --- a precondition for coherent gradient aggregation, since a shared backbone cannot reconcile clients whose class~0 means different things. Chance is 50\%.
+
+\paragraph{Loading.} All four datasets are loaded through MOABB, whose \texttt{LeftRightImagery} paradigm applies uniform class selection, filtering, resampling, and windowing across datasets. This removes a large amount of per-dataset engineering and makes the harmonization choices explicit and auditable in a single configuration.
+
+\paragraph{Sampling rate.} Native rates differ (160, 250, and 500\,Hz across sites). We bandpass 4--38\,Hz and then resample all sites \emph{down} to 128\,Hz. The governing rule is never to upsample: upsampling fabricates no information and only costs compute, so the target must sit below every native rate. 128\,Hz is comfortably above the Nyquist requirement for a 38\,Hz passband ($>76$\,Hz), and being a power of two it keeps EEGNet's pooling factors exact. Filtering precedes resampling to avoid aliasing.
+
+\paragraph{Epoch window.} 0.5--3.5\,s post-cue, defined relative to \emph{cue onset} rather than trial start, since cue timing differs by dataset (BCI IV 2a, for instance, places its cue 2\,s into a 7.5\,s trial). The 0.5\,s offset skips the visual evoked response to the cue and captures steady-state ERD. At 128\,Hz this gives $T = 384$ samples, which is divisible by EEGNet's total pooling factor of 32.
+
+\paragraph{Per-client normalization.} Each client fits channel-wise mean and standard deviation on its own training split. This is realistic --- a real device calibrates on its own data --- and methodologically necessary, since per-trial normalization would erase the amplitude variation that distinguishes hardware tiers.
+
+\section{PROPOSED METHODOLOGY}\label{sec:method}
+
+\paragraph{Model.} The base architecture is EEGNet (Lawhern et al., 2018). The client-local projector $W_k$ precedes the backbone; the shared backbone retains EEGNet's temporal convolution, depthwise spatial convolution over the $d$ virtual channels, separable convolution block, and classification head. Only $W_k$ (at most $8 \times 128 = 1024$ parameters) is client-specific; everything else is federated.
+
+\paragraph{Latent dimension $d = 8$.} Three arguments converge on a small $d$, in decreasing order of strength.
+
+\emph{Alignment cost grows quadratically in $d$.} Orthogonality fixes the gauge --- it removes scaling and shearing --- but it does not fix rotation. Two clients can both be perfectly orthonormal while related by an arbitrary $Q \in SO(d)$, in which case the shared backbone still receives contradictory gradients. The space of residual misalignment therefore has dimension $d(d-1)/2$: $28$ free parameters at $d=8$, $231$ at $d=22$, $2016$ at $d=64$. Since cross-client alignment is the central difficulty this project addresses, and the only forces pulling clients into agreement are backbone gradients and the initialization anchor, a small $d$ makes the core problem dramatically easier.
+
+\emph{The task is intrinsically low-dimensional.} Binary left/right motor imagery is carried by a lateralized mu/beta power difference over sensorimotor cortex. Classical CSP --- still competitive on this task --- typically uses four to six components. $d=8$ is already generous relative to what the underlying neurophysiology requires.
+
+\emph{Measured, with caveats.} In a controlled sweep on eegmmidb with a single clean 64-channel client, best accuracy was $0.497 / 0.504 / 0.481 / 0.510 / 0.490$ at $d = 4/8/16/32/64$ against a stock EEGNet control of $0.517$ --- no trend, with the \emph{no-compression} control ($d=64$) scoring below $d=8$, indicating the spread is seed noise. The hardware-agnostic bottleneck is therefore approximately free. This sweep is single-seed, was run on the 4-class task, and tested only compression; the expansion regime that Site 4 occupies is not yet measured, and $d \in \{8, 16, 22\}$ is swept to close that gap.
+
+We note explicitly that $d$ is \emph{not} tied to EEGNet's $F_1$. $F_1$ counts temporal filters, not spatial ones, and it indexes a different axis of the architecture entirely; the numerical coincidence at $8$ carries no justificatory weight and earlier drafts were wrong to cite it.
+
+A countervailing consideration, recorded for honesty: expansion at Site 4 produces a rank-3 latent regardless of $d$, but this is over-parameterization rather than instability. All $d$ latent channels remain non-zero with healthy variance --- they are linearly \emph{dependent}, not dead --- so the natural concern that batch normalization would amplify near-zero-variance dimensions does not apply. Whether the wasted capacity costs measurable accuracy is an open question the $d$ sweep is designed to answer.
+
+\paragraph{Physically-anchored initialization.} Orthogonality fixes the \emph{gauge} --- it removes scaling and shearing --- but it does not fix \emph{rotation}. Two clients can both be perfectly orthonormal while related by an arbitrary rotation $Q$, in which case the shared backbone still receives contradictory gradients. In V1's nested single-dataset design an implicit anchor existed, because tiers were subsets of one montage. Across four unrelated montages that anchor disappears.
+
+We therefore initialize each $W_k$ from a physically-derived spherical-spline interpolation matrix mapping that client's electrode positions onto a canonical layout, rather than from random QR. Orthogonality then \emph{maintains} a physically meaningful alignment instead of preserving an arbitrary one. We compare against random orthogonal initialization as an ablation, since the contribution of the anchor is itself an empirical question.
+
+Encouragingly, the montages are largely compatible: all 22 of BCI IV 2a's electrodes (Fz, FC3--FC4, C5--C6, CP3--CP4, P1/Pz/P2, POz) appear in eegmmidb's 64-channel 10-10 set, and Site 4's three electrodes (C3, Cz, C4) appear in every other site's montage.
+
+\paragraph{Training protocol.} Flower for the federated simulation (its model-agnostic client abstraction is required, since client architectures differ), PyTorch for models, MNE and MOABB for data preparation. Adam, batch size 64, $E = 3$ local epochs per round. All experiments are run over multiple seeds with per-client results reported, not only tier means --- with as few as 3 clients in some tiers, tier-level error bars are wide and must be shown.
+
+\section{EVALUATION PLAN}\label{sec:eval}
+
+\paragraph{Baselines.} Siloed training (no collaboration; lower bound); centralized pooling (non-private accuracy ceiling); common-subset FedAvg (the standard workaround --- restrict every client to the electrodes shared by all sites, which for Exp.~2 is the 3-channel intersection); \textbf{frozen spherical-spline interpolation} to a canonical montage followed by standard FedAvg (the obvious non-learned harmonization, and the baseline a reviewer will ask for); split-network without orthogonality ($\lambda=0$, isolates Aim 2); uniform FedAvg aggregation ($r_k \propto n_k$ only, isolates Aim 3).
+
+\paragraph{Task metrics.} Accuracy, macro-F1 and Cohen's kappa, reported per tier and pooled. Per-tier reporting is mandatory rather than optional: a lower ceiling on the 3-channel site is an expected finding, and a pooled number alone would conceal precisely the effect under study.
+
+\paragraph{Alignment metrics.} Linear CKA measures whether two representations of \emph{the same} examples induce the same similarity structure. It requires row-paired observations, which exist in Experiment 1 (one probe batch pushed through every client's channel subset and projector) but \emph{cannot} exist in Experiment 2, where clients hold different subjects recorded on different hardware. Computing CKA on unpaired data returns a plausible-looking number with no meaning. Experiment 2 therefore uses:
+
+\begin{itemize}[leftmargin=1.2em, itemsep=2pt, parsep=0pt]
+\item \textbf{Domain-discriminator AUC} (primary). Train a classifier to predict which client a latent came from. AUC $\approx 0.5$ means latents are indistinguishable by origin, i.e.\ aligned; AUC $\approx 1$ means fully separable. Measured \emph{class-conditionally}, since matching marginal distributions would conflate label shift with representation misalignment.
+\item \textbf{Cross-client functional transfer.} Push client $A$'s latents through the global backbone and measure accuracy. If the latent space is genuinely shared, the backbone should work on every client's latents. This is the functional test, and arguably matters more than any geometric statistic.
+\item \textbf{Synthetic paired probe.} Given the interpolation matrices, a canonical signal can be forward-projected into each site's montage and then through each site's $W_k$, yielding paired representations of the same underlying trial. This recovers CKA as a geometric diagnostic. It is simulated rather than recorded, and is reported as such.
+\end{itemize}
+
+In Experiment 1, CKA (unbiased HSIC estimator) is reported cross-tier, within-tier (the reference ceiling), and per tier pair. The unbiased estimator is required, not preferred: at this project's feature dimensionality ($d \cdot T$) relative to probe size, the biased estimator reads $0.977$ between two \emph{independent random} representations, which would render the Aim 2 criterion vacuous.
+
+\paragraph{Ablations.} $\lambda$ sweep; $d \in \{8,16,22\}$; anchored versus random orthogonal initialization; penalty normalization form; client granularity (1 / 3 / 10 subjects per client), characterizing degradation toward the cross-device regime; tier-mix sweep and corrupted-client stress test (Exp.~3).
+
+\paragraph{Transfer.} Cross-tier zero-shot transfer: how few local calibration samples a held-out subject needs to reach 90\% of that tier's fully-trained accuracy. Communication cost in bytes per round is reported throughout.
+
+\section{PRIVACY CONSIDERATIONS}
+
+Raw EEG trials never leave the client; only backbone updates $\Delta\theta_k$ are transmitted, and the local projector $W_k$ --- the piece most tightly coupled to a specific device and subject --- is never shared at all. This is not, on its own, a formal privacy guarantee: gradient-inversion and membership-inference attacks against FL are well documented, and neurophysiological data carries elevated re-identification risk. Differential privacy on $\Delta\theta_k$ and secure aggregation are compatible extensions, scoped as later-phase work. The defensible baseline claim is narrower: this design reduces the attack surface relative to centralized pooling and to standard FedAvg, and is compatible with standard DP and secure-aggregation add-ons --- not that it is differentially private by default.
+
+
+\section{LIMITATIONS}
+
+Experiment 1's tiers remain simulated, and its noise profiles are hand-calibrated stand-ins for reported consumer-device SNR gaps rather than measurements from real hardware. Experiment 2 uses real multi-vendor data but cannot isolate hardware from the many other variables that differ between datasets; the two experiments are complementary, and neither alone supports an unqualified claim. The privacy analysis describes what the architecture structurally avoids transmitting, not a formal differential-privacy guarantee. Generalization to arbitrary, previously-unseen channel counts at inference time is not evaluated. Client counts in the smallest tiers (3 each) limit statistical power for tier-level claims in Experiment 2. Finally, the four sites are a discrete sample from a continuous real-world spectrum of device configurations, and site-level findings should not be read as a smooth function of channel count.
+
+\begin{thebibliography}{}
+\setlength{\itemindent}{-\leftmargin}
+\makeatletter\renewcommand{\@biblabel}[1]{}\makeatother
+
+\bibitem{} Arivazhagan, M. G., et al. (2019). Federated Learning with Personalization Layers. \textit{arXiv preprint arXiv:1912.00818}.
+
+\bibitem{} Bansal, N., Chen, X., \& Wang, Z. (2018). Can We Gain More from Orthogonality Regularizations in Training Deep CNNs? \textit{Advances in Neural Information Processing Systems 31}, 4261--4271.
+
+\bibitem{} Diao, E., Ding, J., \& Tarokh, V. (2021). HeteroFL: Computation and Communication Efficient Federated Learning for Heterogeneous Clients. \textit{International Conference on Learning Representations}.
+
+\bibitem{} Ganin, Y., et al. (2016). Domain-Adversarial Training of Neural Networks. \textit{Journal of Machine Learning Research} \textbf{17}(59):1--35.
+
+\bibitem{} Gretton, A., et al. (2012). A Kernel Two-Sample Test. \textit{Journal of Machine Learning Research} \textbf{13}(25):723--773.
+
+\bibitem{} Grosse-Wentrup, M., \& Buss, M. (2008). Multiclass Common Spatial Patterns and Information Theoretic Feature Extraction. \textit{IEEE Transactions on Biomedical Engineering} \textbf{55}(8):1991--2000.
+
+\bibitem{} Jayaram, V., \& Barachant, A. (2018). MOABB: Trustworthy Algorithm Benchmarking for BCIs. \textit{Journal of Neural Engineering} \textbf{15}(6):066011.
+
+\bibitem{} Kornblith, S., et al. (2019). Similarity of Neural Network Representations Revisited. \textit{International Conference on Machine Learning}, 3519--3529.
+
+\bibitem{} Lawhern, V. J., et al. (2018). EEGNet: A Compact Convolutional Neural Network for EEG-based Brain-Computer Interfaces. \textit{Journal of Neural Engineering} \textbf{15}(5):056013.
+
+\bibitem{} Li, T., et al. (2020). Federated Optimization in Heterogeneous Networks. \textit{Proceedings of Machine Learning and Systems 2}, 429--450.
+
+\bibitem{} Liang, P. P., et al. (2020). Think Locally, Act Globally: Federated Learning with Local and Global Representations. \textit{arXiv preprint arXiv:2001.01523}.
+
+\bibitem{} McMahan, H. B., et al. (2017). Communication-Efficient Learning of Deep Networks from Decentralized Data. \textit{Artificial Intelligence and Statistics}, 1273--1282.
+
+\bibitem{} Nguyen, T., Raghu, M., \& Kornblith, S. (2021). Do Wide and Deep Networks Learn the Same Things? \textit{International Conference on Learning Representations}.
+
+\bibitem{} Schirrmeister, R. T., et al. (2017). Deep Learning with Convolutional Neural Networks for EEG Decoding and Visualization. \textit{Human Brain Mapping} \textbf{38}(11):5391--5420.
+
+\bibitem{} Song, L., et al. (2012). Feature Selection via Dependence Maximization. \textit{Journal of Machine Learning Research} \textbf{13}(45):1393--1434.
+
+\bibitem{} SAFE: Secure and Accurate Federated Learning for Privacy-Preserving Brain-Computer Interfaces. (2026). \textit{arXiv preprint arXiv:2601.05789}.
+
+\end{thebibliography}
+
+\end{document}

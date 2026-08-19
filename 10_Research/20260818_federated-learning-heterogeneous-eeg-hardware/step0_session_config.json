@@ -1,0 +1,106 @@
+{
+  "session_id": "20260818",
+  "topic": "Hardware-agnostic federated learning across heterogeneous-channel EEG devices via orthogonally-constrained client-private spatial projection",
+  "topic_original": "核心問題：BCI 同時被資料飢渴與隱私限制卡住。FL 解決隱私但假設所有 client 輸入維度相同，EEG 直接違反（臨床 64-128ch、專業級 16-32、消費級 3-4ch）。提出 Hardware-Agnostic Federated Aggregation：client-private 空間投影 W_k 映射到 d=8 虛擬通道 + Stiefel 流形正交約束 + 可靠度加權聚合 + 物理錨定初始化。",
+  "topic_slug": "federated-learning-heterogeneous-eeg-hardware",
+  "timestamp": "2026-08-18T21:10:00+08:00",
+  "current_step": 3,
+  "pico": {
+    "population": "Federated networks of EEG/BCI clients recording the same motor-imagery task at mismatched electrode counts and montages (clinical 64-128ch, prosumer 16-32ch, consumer wearables 3-4ch); benchmark datasets loaded via MOABB (PhysioNet eegmmidb, GrosseWentrup2009, BNCI2014_001, BNCI2014_004)",
+    "intervention": "Hardware-Agnostic Federated Aggregation: a client-private spatial projection W_k in R^{d x C_k} mapping C_k physical channels to d=8 virtual channels, never uploaded; only the shared EEGNet backbone theta is federated. Orthogonality penalty on W_k with direction selected by sign(C_k - d) (row-orthogonal under compression, column-orthogonal under expansion), normalized by m_k = min(d, C_k); reliability-weighted server aggregation r_k proportional to (n_k / sum n_j) * (log(1+C_k) / log(1+C_max)) with median norm-clipping; physically-anchored initialization of W_k from spherical-spline interpolation of electrode positions onto a canonical montage",
+    "comparison": "FedAvg and structure-homogeneous FL baselines; zero-padding and channel-intersection preprocessing; per-site local-only training (no federation); centralized pooled-data upper bound; unconstrained (non-orthogonal) projection layers; compression-based heterogeneous FL (pruning, quantization, sub-networks) and knowledge-distillation / personalized FL alternatives; stock EEGNet",
+    "outcome": "Binary left-vs-right motor-imagery decoding accuracy per hardware tier (especially the load-bearing 3-electrode consumer site); shared-latent-space representational collapse measured by CKA on paired probe data; orthogonality residual and the d - C_k constant loss floor under a mis-signed constraint (regression test); sensitivity to virtual-channel dimension d; residual SO(d) gauge misalignment (d(d-1)/2 free parameters); convergence and communication cost; attack-surface reduction and compatibility with differential privacy and secure aggregation (explicitly not a DP guarantee claim)",
+    "setting": "Simulated-tier federation on a single dataset for controlled attribution (Exp 1, 32 clients at 64/32/16/4 channels), cross-dataset real-hardware federation for external validity (Exp 2, four devices incl. a 3-electrode consumer layout), and aggregation-rule ablation on the synthetic infrastructure (Exp 3); unified preprocessing at 4-38 Hz, downsampled to 128 Hz, 0.5-3.5 s post-cue",
+    "timeframe": "2016-2026, weighted toward 2020-2026"
+  },
+  "source_urls": [],
+  "queries": [
+    {
+      "id": "Q1",
+      "strategy": "Core terms + Population",
+      "query": "federated learning EEG heterogeneous channels cross-device brain-computer interface motor imagery privacy-preserving decoding",
+      "rationale": "Direct hit on the exact problem statement — federated BCI where clients differ in electrode count. Finds the small set of papers that already attempt cross-hardware EEG federation and establishes whether the gap is genuinely open",
+      "rationale_zh": "直擊核心問題——client 電極數不同的聯邦式 BCI。找出已嘗試跨硬體 EEG 聯邦的少數論文，並確認這個缺口是否真的還開著"
+    },
+    {
+      "id": "Q2",
+      "strategy": "Synonyms + Alternative terminology",
+      "query": "(\"model-heterogeneous federated learning\" OR \"architecture-heterogeneous federated learning\" OR \"system heterogeneity\") AND (\"input dimension\" OR \"feature space heterogeneity\" OR \"vertical federated learning\") AND (EEG OR biosignal OR physiological)",
+      "rationale": "The same problem is named differently across communities — 'model-heterogeneous FL' in systems venues, 'feature-space heterogeneity' in data-mining venues. Catches work that solves this problem without using EEG vocabulary",
+      "rationale_zh": "同一問題在不同社群有不同名稱——系統領域稱 model-heterogeneous FL，資料探勘領域稱 feature-space heterogeneity。捕捉不用 EEG 詞彙但解決同一問題的研究"
+    },
+    {
+      "id": "Q3",
+      "strategy": "Mechanism + Theoretical basis",
+      "query": "Stiefel manifold orthogonality constraint neural network optimization Riemannian representational collapse latent space alignment orthogonal Procrustes rotation gauge",
+      "rationale": "Targets the mathematical machinery behind Aim 2 — why orthogonality is a structural guarantee rather than a regularizer, and the residual SO(d) rotation ambiguity that orthogonality alone cannot fix",
+      "rationale_zh": "鎖定 Aim 2 背後的數學機制——為何正交性是結構性保證而非正則化技巧，以及正交性本身無法消除的殘餘 SO(d) 旋轉模糊"
+    },
+    {
+      "id": "Q4",
+      "strategy": "Methodology + Study design",
+      "query": "EEG spatial filtering common spatial patterns Riemannian geometry cross-dataset transfer MOABB benchmark EEGNet compact convolutional network electrode montage interpolation spherical spline",
+      "rationale": "Grounds the experimental design and the physically-anchored initialization — the established EEG spatial-filter and cross-dataset benchmarking literature that Exp 1-3 must be evaluated against",
+      "rationale_zh": "為實驗設計與物理錨定初始化打底——Exp 1-3 必須對照的既有 EEG 空間濾波與跨資料集基準文獻"
+    },
+    {
+      "id": "Q5",
+      "strategy": "Cross-disciplinary + Adjacent fields",
+      "query": "heterogeneous client aggregation weighting robust federated averaging knowledge distillation partial model sharing multi-view learning shared backbone private encoder wearable sensor fusion",
+      "rationale": "Deliberately broad — pulls aggregation-weighting and split-network ideas from multi-view learning, wearable sensing, and robust FL, where private-encoder/shared-backbone designs are mature and may supply both baselines and transferable theory",
+      "rationale_zh": "刻意放寬——從多視角學習、穿戴式感測與 robust FL 拉取聚合加權與分割網路的想法，這些領域的 private-encoder/shared-backbone 設計已相當成熟，可同時提供 baseline 與可移植的理論"
+    }
+  ],
+  "protocol_frozen": true,
+  "protocol_path": "step1_protocol.md",
+  "registration": {
+    "registry": "none — declined at Checkpoint 1",
+    "rationale": "User decision 2026-08-18. Internal freeze stands as provenance: protocol written and independently evaluated before C1 ran.",
+    "timing": "n/a",
+    "id_url": null,
+    "methods_wording_required": "protocol frozen before screening; not externally registered"
+  },
+  "manuscript_context": {
+    "path": "main.tex",
+    "status": "proposal draft, 0 inline \\cite{} commands, 16 \\bibitem{} entries with empty citation keys",
+    "role": "the review supplies this manuscript's citation backbone and Related Work evidence"
+  },
+  "protocol_evaluated": true,
+  "protocol_evaluation_path": "step1_protocol_evaluation.md",
+  "protocol_evaluation_verdict": "APPROVED WITH NOTES",
+  "p3_findings_applied": [
+    "F1 -> D6 (axis A6 robust aggregation)",
+    "F2 -> D7 (handles_low_channel_case boundary rules)"
+  ],
+  "c1_completed": true,
+  "c1_final_count": 682,
+  "c1_artifacts": [
+    "step2_raw_papers.json",
+    "step2_search_summary.md",
+    "step2_references_apa.md",
+    "step2_citation_keys.md",
+    "step2_references.bib"
+  ],
+  "c2_completed": true,
+  "c2_included": 256,
+  "c2_borderline": 2,
+  "c2_excluded": 424,
+  "c2_checkpoint2_status": "resolved — 61 rescued",
+  "c2_artifacts": [
+    "step3_screening_results.md",
+    "step3_shortlist.json"
+  ],
+  "c3_completed": true,
+  "c3_assessed": 256,
+  "c3_bands": {
+    "High": 181,
+    "Medium": 65,
+    "Low": 10
+  },
+  "c3_quality_use": "synthesis-weighting (Use 2) — no re-gating of inclusion",
+  "c3_assessed_from": "abstract-only — provisional; re-run after C4 full-text retrieval",
+  "c3_artifacts": [
+    "step3_quality_assessment.md",
+    "step3_shortlist.json (quality sub-object added)"
+  ]
+}

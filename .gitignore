@@ -1,0 +1,13 @@
+# Secrets — never commit
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+
+# macOS
+.DS_Store
+
+.cladue/
+.env
